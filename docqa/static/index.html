@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>مساعد المستندات العربية</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbfaf9,#141213);--ink:light-dark(#1f1b1b,#f2eeed);--dim:light-dark(#655d5c,#a89f9d);--line:light-dark(#ddd6d4,#3a3333);--red:light-dark(#b81f1b,#ff6a60);--on:light-dark(#fff,#1a0b0a)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.8 "Segoe UI",Tahoma,"Noto Sans Arabic",sans-serif}
+main{max-width:720px;margin:auto;padding:48px 20px}h1{font-size:30px;line-height:1.4;margin:0 0 8px}p{margin:0 0 24px;color:var(--dim)}
+label{display:block;font-weight:600;margin:24px 0 8px}input{width:100%;font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;padding:10px 14px}
+form div{display:flex;gap:8px}button{font:inherit;font-weight:600;background:var(--red);color:var(--on);border:0;border-radius:8px;padding:10px 22px;cursor:pointer}button:disabled,input:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}#status{min-height:32px;margin:12px 0 0}
+article{border-top:1px solid var(--line);padding:20px 0}article b{color:var(--red)}article p{color:var(--ink);margin:4px 0 0;white-space:pre-wrap}
+</style>
+<main>
+<h1>مساعد المستندات العربية</h1>
+<p>ارفع ملف PDF أو نص، ثم اسأل عنه. ستظهر الفقرات المطابقة مع رقم الصفحة.</p>
+<label for="file">المستند</label><input id="file" type="file" accept=".pdf,.txt">
+<form id="ask"><label for="q">سؤالك</label><div><input id="q" minlength="2" maxlength="500" required disabled autocomplete="off"><button disabled>اسأل</button></div></form>
+<p id="status" role="status"></p><section id="results" aria-label="النتائج"></section>
+</main>
+<script>
+const $ = id => document.getElementById(id), button = document.querySelector('button');
+let doc = null;
+async function call(url, options) {
+  const res = await fetch(url, options), body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof body.detail === 'string' ? body.detail : 'تعذر تنفيذ الطلب. حاول مرة أخرى.');
+  return body;
+}
+const ready = on => { $('q').disabled = button.disabled = !on; };
+$('file').onchange = async () => {
+  const file = $('file').files[0]; if (!file) return;
+  doc = null; ready(false); $('results').replaceChildren(); $('status').textContent = 'جارٍ قراءة المستند…';
+  try {
+    const data = new FormData(); data.append('file', file);
+    const r = await call('/api/documents', { method: 'POST', body: data });
+    doc = r.document; ready(true); $('status').textContent = `المستند جاهز. عدد الصفحات: ${r.pages}`; $('q').focus();
+  } catch (e) { $('status').textContent = e.message; }
+};
+$('ask').onsubmit = async e => {
+  e.preventDefault(); ready(false); $('status').textContent = 'جارٍ البحث…';
+  try {
+    const { passages } = await call('/api/ask', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ document: doc, question: $('q').value }) });
+    $('results').replaceChildren(...passages.map(p => {
+      const a = document.createElement('article'), b = document.createElement('b'), t = document.createElement('p');
+      b.textContent = `صفحة ${p.page}`; t.textContent = p.text; a.append(b, t); return a;
+    }));
+    $('status').textContent = passages.length ? '' : 'لم أجد فقرة مطابقة. جرّب كلمات أخرى.';
+  } catch (e) { $('status').textContent = e.message; }
+  ready(true);
+};
+</script>
+</html>
